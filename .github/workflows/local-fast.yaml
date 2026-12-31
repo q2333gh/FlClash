@@ -47,7 +47,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $extra = @(
-            'Y:\tools\flutter\bin',
+            'E:\tools\flutter\bin',
             'C:\Users\12531\.cargo\bin',
             'Y:\tools\nasm',
             'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin',
@@ -57,14 +57,15 @@ jobs:
           $env:Path = $extra + ';' + $env:Path
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.9.7' }
           $version = $tag.TrimStart('v')
+          $trees = (git rev-parse 'HEAD:lib' 'HEAD:services' 'HEAD:plugins' 'HEAD:concord' 'HEAD:pubspec.yaml' 'HEAD:pubspec.lock' 'HEAD:tool' 'HEAD:build_config.yaml' 'HEAD:.gitmodules') -join '|'
           $stamp = @(
-            (git rev-parse HEAD).Trim(),
+            $trees,
             (git -C concord rev-parse HEAD).Trim(),
             (git -C plugins/prism_ui rev-parse HEAD).Trim(),
             'windows-amd64',
-            'local-fast-v1'
+            'local-fast-v2'
           ) -join '|'
-          $cacheRoot = 'Y:\ci-cache'
+          $cacheRoot = 'C:\ci-cache'
           $cacheDist = Join-Path $cacheRoot 'dist'
           $stampFile = Join-Path $cacheRoot 'dist.stamp'
           $setup = Join-Path $cacheDist "FlClash-$version-windows-amd64-setup.exe"
