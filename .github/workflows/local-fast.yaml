@@ -114,6 +114,23 @@ jobs:
             gh release create $tag --repo $env:GITHUB_REPOSITORY --title "FlClash $tag (personal build)" --notes "Personal Windows build of FlClash $tag from $env:GITHUB_SHA on the local self-hosted runner." --prerelease=false
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
-          gh release upload $tag --repo $env:GITHUB_REPOSITORY --clobber @files
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $remote = @{}
+          (gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | [.name, .digest] | @tsv') | ForEach-Object {
+            $parts = $_ -split "`t", 2
+            if ($parts.Count -eq 2) { $remote[$parts[0]] = $parts[1] }
+          }
+          $upload = @()
+          foreach ($file in Get-ChildItem dist -File) {
+            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
+            if ($remote[$file.Name] -eq "sha256:$hash") {
+              Write-Host "skip $($file.Name): release asset already matches"
+            } else {
+              $upload += $file.FullName
+            }
+          }
+          if ($upload.Count -gt 0) {
+            gh release upload $tag --repo $env:GITHUB_REPOSITORY --clobber @upload
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host 'All release assets already match; upload skipped'
+          }
