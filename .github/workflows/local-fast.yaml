@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           clean: false
-          fetch-depth: 0
+          fetch-depth: 1
           submodules: recursive
 
       - name: Export MSVC environment
@@ -46,14 +46,15 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:Path = @(
+          $extra = @(
             'Y:\tools\flutter\bin',
             'C:\Users\12531\.cargo\bin',
             'Y:\tools\nasm',
             'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin',
             'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja',
             'C:\Program Files\LLVM\bin'
-          ) -join ';' + ';' + $env:Path
+          ) -join ';'
+          $env:Path = $extra + ';' + $env:Path
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.9.7' }
           $version = $tag.TrimStart('v')
           $stamp = @(
