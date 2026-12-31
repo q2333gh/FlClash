@@ -356,8 +356,9 @@ jobs:
 
   version:
     name: Version
-    # Releases publish where the release links point: the public repository.
-    if: &release github.repository == 'concord-net/FlClash' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    # Releases publish where the release links point: the public repository,
+    # and this fork's own releases for the personal build.
+    if: &release (github.repository == 'concord-net/FlClash' || github.repository == 'q2333gh/FlClash') && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.version }}
@@ -396,32 +397,9 @@ jobs:
         include:
           - platform: android
             os: ubuntu-latest
-          - platform: ios
-            os: macos-latest
-            arch: arm64
-          - platform: ohos
-            os: macos-latest
-            arch: arm64
           - platform: windows
             os: Windows-2022
             arch: amd64
-            flutter-channel: master
-          - platform: linux
-            os: ubuntu-22.04
-            arch: amd64
-          - platform: macos
-            os: macos-latest
-            arch: amd64
-          - platform: macos
-            os: macos-latest
-            arch: arm64
-          - platform: windows
-            os: windows-11-arm
-            arch: arm64
-            flutter-channel: master
-          - platform: linux
-            os: ubuntu-24.04-arm
-            arch: arm64
             flutter-channel: master
 
     steps:
@@ -555,7 +533,7 @@ jobs:
   upload:
     permissions:
       contents: write
-    needs: [ version, build, dart, plugins, android, rust, rust-core, windows-helper-test ]
+    needs: [ version, build ]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -617,6 +595,7 @@ jobs:
             ./.github/release_template.md >> release.md
 
       - name: Check every file the release is looked up by
+        if: github.repository == 'concord-net/FlClash'
         env:
           CARGO_FLCLASH_SKIP_CORE: 1
           CARGO_FLCLASH_SKIP_BRIDGE: 1
@@ -631,7 +610,7 @@ jobs:
           make_latest: ${{ env.IS_STABLE == 'true' }}
 
       - name: Create Homebrew Cask Source Dir
-        if: ${{ env.IS_STABLE == 'true' }}
+        if: ${{ env.IS_STABLE == 'true' && github.repository == 'concord-net/FlClash' }}
         run: |
           dmg() {
             jq -er --arg arch "$1" '.artifacts[] | select(.os == "macos" and .arch == $arch)' dist/manifest.json
@@ -648,7 +627,7 @@ jobs:
             ./.github/homebrew_cask_template.rb > ./brew/Casks/flclash.rb
 
       - name: Push to Homebrew tap
-        if: ${{ env.IS_STABLE == 'true' }}
+        if: ${{ env.IS_STABLE == 'true' && github.repository == 'concord-net/FlClash' }}
         uses: cpina/github-action-push-to-another-repository@v1.7.2
         env:
           SSH_DEPLOY_KEY: ${{ secrets.HOMEBREW_SSH_DEPLOY_KEY }}
@@ -663,14 +642,14 @@ jobs:
           target-directory: /
 
       - name: Create Fdroid Source Dir
-        if: ${{ env.IS_STABLE == 'true' }}
+        if: ${{ env.IS_STABLE == 'true' && github.repository == 'concord-net/FlClash' }}
         run: |
           mkdir -p ./tmp
           apk=$(jq -er '.artifacts[] | select(.os == "android" and .arch == "arm64") | .name' dist/manifest.json)
           cp "./dist/$apk" ./tmp/
 
       - name: Push to fdroid repo
-        if: ${{ env.IS_STABLE == 'true' }}
+        if: ${{ env.IS_STABLE == 'true' && github.repository == 'concord-net/FlClash' }}
         uses: cpina/github-action-push-to-another-repository@v1.7.2
         env:
           SSH_DEPLOY_KEY: ${{ secrets.SSH_DEPLOY_KEY }}
@@ -686,6 +665,7 @@ jobs:
 
       # After the packages, so a failed post holds none of them back.
       - name: Post to Telegram
+        if: github.repository == 'concord-net/FlClash'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TAG: ${{ github.ref_name }}

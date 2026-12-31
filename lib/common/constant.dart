@@ -77,7 +77,7 @@ const mitmModuleUserAgents = {
 
 const localhost = '127.0.0.1';
 const bootRecordKey = 'boot_record';
-const repository = 'concord-net/FlClash';
+const repository = 'q2333gh/FlClash';
 const maxMobileWidth = 600;
 const maxLaptopWidth = 840;
 const defaultTestUrl = 'https://www.gstatic.com/generate_204';

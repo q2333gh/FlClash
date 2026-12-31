@@ -17,7 +17,7 @@ use url::Url;
 
 use crate::net::{Net, Reply, Request, Timeout};
 
-const REPOSITORY: &str = "concord-net/FlClash";
+const REPOSITORY: &str = "q2333gh/FlClash";
 const PER_PAGE: usize = 100;
 const PAGES: usize = 5;
 const WITHIN: Duration = Duration::from_secs(30);
