@@ -24,8 +24,8 @@ jobs:
       CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
       LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
       INNO_SETUP_PATH: 'C:\Users\12531\AppData\Local\Programs\Antigravity IDE\resources\app\node_modules\innosetup\bin'
-      HTTP_PROXY: 'http://127.0.0.1:7900'
-      HTTPS_PROXY: 'http://127.0.0.1:7900'
+      HTTP_PROXY: 'http://127.0.0.1:7890'
+      HTTPS_PROXY: 'http://127.0.0.1:7890'
       NO_PROXY: 'localhost,127.0.0.1'
       CI: 'true'
     steps:
