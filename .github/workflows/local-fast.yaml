@@ -29,86 +29,78 @@ jobs:
       NO_PROXY: 'localhost,127.0.0.1'
       CI: 'true'
     steps:
-      - name: Checkout
+      - name: Fast release
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = 'Y:\actions-runner\_work\FlClash\FlClash'
           $sha = $env:GITHUB_SHA
           git config --global --add safe.directory $repo | Out-Null
-          if (Test-Path "$repo\.git") {
-            $head = (git -C $repo rev-parse HEAD 2>$null)
-            if ($head -eq $sha) {
-              Write-Host "Checkout skipped: workspace already at $sha"
-              exit 0
-            }
+          $head = if (Test-Path "$repo\.git") { (git -C $repo rev-parse HEAD 2>$null) } else { '' }
+          if ($head -ne $sha) {
+            if (-not (Test-Path $repo)) { New-Item -ItemType Directory -Force $repo | Out-Null }
+            if (-not (Test-Path "$repo\.git")) { git -C $repo init -q }
+            git -C $repo remote set-url origin "https://github.com/$env:GITHUB_REPOSITORY.git"
+            git -C $repo fetch -q --depth 1 origin $sha
+            git -C $repo checkout -q -f FETCH_HEAD
+            git -C $repo submodule update --init --recursive --depth 1
           }
-          if (-not (Test-Path $repo)) { New-Item -ItemType Directory -Force $repo | Out-Null }
-          if (-not (Test-Path "$repo\.git")) { git -C $repo init -q }
-          git -C $repo remote set-url origin "https://github.com/$env:GITHUB_REPOSITORY.git"
-          git -C $repo fetch -q --depth 1 origin $sha
-          git -C $repo checkout -q -f FETCH_HEAD
-          git -C $repo submodule update --init --recursive --depth 1
 
-      - name: Export MSVC environment
-        shell: cmd
-        run: |
-          call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
-          set >> %GITHUB_ENV%
-
-      - name: Build or reuse cached Windows dist
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $extra = @(
-            'E:\tools\flutter\bin',
-            'C:\Users\12531\.cargo\bin',
-            'Y:\tools\nasm',
-            'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin',
-            'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja',
-            'C:\Program Files\LLVM\bin'
-          ) -join ';'
-          $env:Path = $extra + ';' + $env:Path
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.9.7' }
           $version = $tag.TrimStart('v')
-          $trees = (git rev-parse 'HEAD:lib' 'HEAD:services' 'HEAD:plugins' 'HEAD:concord' 'HEAD:pubspec.yaml' 'HEAD:pubspec.lock' 'HEAD:tool' 'HEAD:build_config.yaml' 'HEAD:.gitmodules') -join '|'
+          $trees = (git -C $repo rev-parse 'HEAD:lib' 'HEAD:services' 'HEAD:plugins' 'HEAD:concord' 'HEAD:pubspec.yaml' 'HEAD:pubspec.lock' 'HEAD:tool' 'HEAD:build_config.yaml' 'HEAD:.gitmodules') -join '|'
           $stamp = @(
             $trees,
-            (git -C concord rev-parse HEAD).Trim(),
-            (git -C plugins/prism_ui rev-parse HEAD).Trim(),
+            (git -C "$repo\concord" rev-parse HEAD).Trim(),
+            (git -C "$repo\plugins\prism_ui" rev-parse HEAD).Trim(),
             'windows-amd64',
             'local-fast-v2'
           ) -join '|'
           $cacheRoot = 'C:\ci-cache'
           $cacheDist = Join-Path $cacheRoot 'dist'
           $stampFile = Join-Path $cacheRoot 'dist.stamp'
+          $dist = Join-Path $repo 'dist'
           $setup = Join-Path $cacheDist "FlClash-$version-windows-amd64-setup.exe"
 
-          if (Test-Path dist) { Remove-Item -Recurse -Force dist }
+          if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
           $hit = (Test-Path $stampFile) -and (Test-Path $setup) -and (((Get-Content $stampFile -Raw).Trim()) -eq $stamp)
           if ($hit) {
-            Write-Host "CACHE HIT: reusing dist for $stamp"
-            Copy-Item -Recurse -Force $cacheDist dist
+            Write-Host "CACHE HIT: reusing dist"
+            Copy-Item -Recurse -Force $cacheDist $dist
           } else {
             Write-Host "CACHE MISS: building $tag"
-            flutter pub get
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            dart tool/package.dart windows --env stable --tag $tag
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $vc = & cmd.exe /c 'call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && set'
+            foreach ($line in $vc) {
+              if ($line -match '^([^=]+)=(.*)$') { Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2] }
+            }
+            $extra = @(
+              'E:\tools\flutter\bin',
+              'E:\tools\flutter\bin\cache\dart-sdk\bin',
+              'C:\Users\12531\.cargo\bin',
+              'Y:\tools\nasm',
+              'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin',
+              'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja',
+              'C:\Program Files\LLVM\bin'
+            ) -join ';'
+            $env:Path = $extra + ';' + $env:Path
+            Push-Location $repo
+            try {
+              & flutter pub get
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              & dart tool/package.dart windows --env stable --tag $tag
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } finally {
+              Pop-Location
+            }
             New-Item -ItemType Directory -Force $cacheRoot | Out-Null
             if (Test-Path $cacheDist) { Remove-Item -Recurse -Force $cacheDist }
-            Copy-Item -Recurse -Force dist $cacheDist
+            Copy-Item -Recurse -Force $dist $cacheDist
             Set-Content -Path $stampFile -Value $stamp -NoNewline
           }
-          Get-ChildItem dist | Format-Table Name, Length
+          Get-ChildItem $dist | Format-Table Name, Length
 
-      - name: Publish GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.9.7' }
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --repo $env:GITHUB_REPOSITORY --title "FlClash $tag (personal build)" --notes "Personal Windows build of FlClash $tag from $env:GITHUB_SHA on the local self-hosted runner." --prerelease=false
@@ -120,7 +112,7 @@ jobs:
             if ($parts.Count -eq 2) { $remote[$parts[0]] = $parts[1] }
           }
           $upload = @()
-          foreach ($file in Get-ChildItem dist -File) {
+          foreach ($file in Get-ChildItem $dist -File) {
             $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
             if ($remote[$file.Name] -eq "sha256:$hash") {
               Write-Host "skip $($file.Name): release asset already matches"
