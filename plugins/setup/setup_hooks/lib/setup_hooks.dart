@@ -1,6 +1,7 @@
 export 'src/android.dart' show androidBindgenEnvironment;
-export 'src/build.dart' show BuildReport, BuildRequest;
+export 'src/build.dart' show BuildReport, BuildRequest, buildPlatform;
 export 'src/core_builder.dart' show CoreBuilder;
+export 'src/logging.dart' show closeLogging, hookLogPath, initLogging;
 export 'src/dist.dart' show macosDeploymentTarget;
 export 'src/error.dart';
 export 'src/ios_core.dart' show iosDeploymentTarget;

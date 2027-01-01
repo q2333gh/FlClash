@@ -60,6 +60,8 @@ Map<String, String> innoVariables(
         config['install_dir_name'] as String? ?? '{autopf64}\\$appName',
     'EXECUTABLE_NAME': config['executable_name'] as String,
     'OUTPUT_BASE_FILENAME': outputBaseName,
+    'COMPRESSION':
+        Platform.environment['FLCLASH_WINDOWS_COMPRESSION'] ?? 'lzma',
     'SOURCE_DIR': sourceDir,
     'SETUP_ICON_FILE': context.path(config['setup_icon_file'] as String),
     'CHINESE_SIMPLIFIED_MESSAGES': p.join(
@@ -77,7 +79,6 @@ TargetPlan planExe(PackageContext context) {
   final config = context.makeConfig('exe');
   final name = context.assetName(context.arch, 'exe', form: ReleaseForm.setup);
   final baseName = p.basenameWithoutExtension(name);
-  final stage = context.outputPath('${baseName}_exe');
   final script = context.outputPath('$baseName.iss');
   final template = context.path(
     'windows/packaging/exe/${config['script_template']}',
@@ -85,26 +86,20 @@ TargetPlan planExe(PackageContext context) {
 
   return TargetPlan(
     steps: [
-      Task(
-        'copy ${windowsBundlePath(context)} to $stage and render $script',
-        () async {
-          await recreateDirectory(stage);
-          await _copyTree(windowsBundlePath(context), stage);
-          final content = renderInnoScript(
-            File(template).readAsStringSync(),
-            innoVariables(
-              context,
-              config,
-              sourceDir: p.basename(stage),
-              outputBaseName: baseName,
-            ),
-          );
-          File(script).writeAsBytesSync(utf8.encode('\uFEFF$content'));
-        },
-      ),
+      Task('render $script', () async {
+        final content = renderInnoScript(
+          File(template).readAsStringSync(),
+          innoVariables(
+            context,
+            config,
+            sourceDir: windowsBundlePath(context),
+            outputBaseName: baseName,
+          ),
+        );
+        File(script).writeAsBytesSync(utf8.encode('\uFEFF$content'));
+      }),
       Command(isccPath(), [script]),
-      Task('remove $stage and $script', () async {
-        Directory(stage).deleteSync(recursive: true);
+      Task('remove $script', () async {
         File(script).deleteSync();
       }),
     ],
@@ -151,16 +146,4 @@ TargetPlan planZip(PackageContext context) {
       ),
     ],
   );
-}
-
-Future<void> _copyTree(String from, String to) async {
-  await for (final entity in Directory(from).list(recursive: true)) {
-    final target = p.join(to, p.relative(entity.path, from: from));
-    if (entity is Directory) {
-      Directory(target).createSync(recursive: true);
-    } else if (entity is File) {
-      Directory(p.dirname(target)).createSync(recursive: true);
-      entity.copySync(target);
-    }
-  }
 }

@@ -6,6 +6,8 @@ import 'ohos.dart';
 class Target {
   const Target(this.os, this.architecture);
 
+  static const windowsX64 = Target(OS.windows, Architecture.x64);
+
   final OS os;
   final Architecture architecture;
 

@@ -63,6 +63,11 @@ ArgParser createPackageArgParser() {
       negatable: false,
       help: 'Print every artifact name and step, build nothing.',
     )
+    ..addFlag(
+      'reuse-build',
+      negatable: false,
+      help: 'Package the existing build output without running flutter build.',
+    )
     ..addFlag('verbose', abbr: 'v', negatable: false)
     ..addFlag('help', abbr: 'h', negatable: false);
 }
@@ -310,20 +315,21 @@ Future<int> _package(ArgResults results) async {
     outputDirectory: p.absolute(results['out'] as String),
   );
   final verbose = results['verbose'] as bool;
+  final reuseBuild = results['reuse-build'] as bool;
   final plans = [
     for (final target in targets)
       planTarget(context, target, androidArches: androidArches),
   ];
-  final steps = [
-    ...planBuild(
-      context,
-      env: env,
-      tag: resolved.tag,
-      androidArches: androidArches,
-      verbose: verbose,
-    ),
-    for (final plan in plans) ...plan.steps,
-  ];
+  final buildSteps = reuseBuild
+      ? const <Step>[]
+      : planBuild(
+          context,
+          env: env,
+          tag: resolved.tag,
+          androidArches: androidArches,
+          verbose: verbose,
+        );
+  final steps = [...buildSteps, for (final plan in plans) ...plan.steps];
   final artifacts = [for (final plan in plans) ...plan.artifacts];
   final checksums = releaseChecksumsName(context.version);
 
@@ -351,8 +357,15 @@ Future<int> _package(ArgResults results) async {
   }
 
   await checkRequirements(root, os);
-  for (final step in steps) {
+  for (final step in buildSteps) {
     await step.run();
+  }
+  if (os == ReleaseOs.windows && plans.length > 1) {
+    await Future.wait([for (final plan in plans) _runSteps(plan.steps)]);
+  } else {
+    for (final plan in plans) {
+      await _runSteps(plan.steps);
+    }
   }
   final entries = [
     for (final artifact in artifacts) await describeArtifact(context, artifact),
@@ -364,6 +377,12 @@ Future<int> _package(ArgResults results) async {
     stdout.writeln('${entry.sha256}  ${entry.name}');
   }
   return 0;
+}
+
+Future<void> _runSteps(List<Step> steps) async {
+  for (final step in steps) {
+    await step.run();
+  }
 }
 
 Future<int> _merge(List<String> arguments) async {

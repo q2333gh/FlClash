@@ -22,6 +22,7 @@ jobs:
       HTTP_PROXY: 'http://127.0.0.1:7890'
       HTTPS_PROXY: 'http://127.0.0.1:7890'
       NO_PROXY: 'localhost,127.0.0.1'
+      FLCLASH_WINDOWS_COMPRESSION: 'lzma2/fast'
       CI: 'true'
     steps:
       - name: Fast release
@@ -45,34 +46,61 @@ jobs:
 
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.9.7' }
           $version = $tag.TrimStart('v')
-          $trees = (git -C $repo rev-parse 'HEAD:lib' 'HEAD:services' 'HEAD:plugins' 'HEAD:concord' 'HEAD:pubspec.yaml' 'HEAD:pubspec.lock' 'HEAD:tool' 'HEAD:build_config.yaml' 'HEAD:.gitmodules') -join '|'
+          $paths = 'lib','services','plugins','concord','pubspec.yaml','pubspec.lock','tool','build_config.yaml','.cargo','.gitmodules'
+          $trees = ($paths | ForEach-Object { git -C $repo rev-parse --verify "HEAD:$_" 2>$null }) -join '|'
+          $appPaths = 'lib','plugins','windows','assets','pubspec.yaml','pubspec.lock','build_config.yaml','.cargo','.gitmodules'
+          $appTrees = ($appPaths | ForEach-Object { git -C $repo rev-parse --verify "HEAD:$_" 2>$null }) -join '|'
+          $prism = (git -C "$repo\plugins\prism_ui" rev-parse HEAD).Trim()
           $stamp = @(
             $trees,
             (git -C "$repo\concord" rev-parse HEAD).Trim(),
-            (git -C "$repo\plugins\prism_ui" rev-parse HEAD).Trim(),
+            $prism,
             'windows-amd64',
-            'local-fast-v2'
+            'local-fast-v3'
+          ) -join '|'
+          $appStamp = @(
+            $appTrees,
+            $prism,
+            'windows-amd64',
+            'app-v1'
           ) -join '|'
           $cacheRoot = 'X:\ci-cache'
           $cacheDist = Join-Path $cacheRoot 'dist'
           $stampFile = Join-Path $cacheRoot 'dist.stamp'
+          $appStampFile = Join-Path $cacheRoot 'app.stamp'
           $dist = Join-Path $repo 'dist'
           $setup = Join-Path $cacheDist "FlClash-$version-windows-amd64-setup.exe"
 
-          if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
           $hit = (Test-Path $stampFile) -and (Test-Path $setup) -and (((Get-Content $stampFile -Raw).Trim()) -eq $stamp)
+          $publishedFile = Join-Path $cacheRoot 'published.stamp'
+          $want = "$($env:GITHUB_REPOSITORY)|$tag|$stamp"
+          if ($hit -and (Test-Path $publishedFile) -and (((Get-Content $publishedFile -Raw).Trim()) -eq $want)) {
+            Write-Host "PUBLISHED: release $tag already matches cache for $stamp; skipping GitHub API"
+            exit 0
+          }
+          if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
           if ($hit) {
             Write-Host "CACHE HIT: reusing dist"
             Copy-Item -Recurse -Force $cacheDist $dist
           } else {
-            Write-Host "CACHE MISS: building $tag"
+            $appHit = $false
+            if ((Test-Path $appStampFile) -and
+                (Test-Path "$repo\build\windows\x64\runner\Release\FlClash.exe") -and
+                (Test-Path "$repo\.dart_tool\package_config.json")) {
+              $appHit = ((Get-Content $appStampFile -Raw).Trim() -eq $appStamp)
+            }
+            if ($appHit) {
+              Write-Host "CACHE MISS (fast app reuse): updating Core only"
+            } else {
+              Write-Host "CACHE MISS: building $tag"
+            }
             $vc = & cmd.exe /c 'call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && set'
             foreach ($line in $vc) {
               if ($line -match '^([^=]+)=(.*)$') { Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2] }
             }
             $extra = @(
-              'E:\tools\flutter\bin',
               'E:\tools\flutter\bin\cache\dart-sdk\bin',
+              'E:\tools\flutter\bin',
               'C:\Users\12531\.cargo\bin',
               'Y:\tools\nasm',
               'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin',
@@ -84,26 +112,28 @@ jobs:
             try {
               New-Item -ItemType Directory -Force -Path 'X:\temp\flutterbuild' | Out-Null
               $env:TEMP = 'X:\temp\flutterbuild'; $env:TMP = 'X:\temp\flutterbuild'
-              & flutter pub get
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              & dart tool/package.dart windows --env stable --tag $tag
+              if ($appHit) {
+                & dart tool/fast_core.dart
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                & dart tool/package.dart windows --env stable --tag $tag --reuse-build
+              } else {
+                & flutter pub get
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                & dart tool/package.dart windows --env stable --tag $tag
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
+                Set-Content -Path $appStampFile -Value $appStamp -NoNewline
+              }
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             } finally {
               Pop-Location
             }
-            New-Item -ItemType Directory -Force $cacheRoot | Out-Null
+            New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
             if (Test-Path $cacheDist) { Remove-Item -Recurse -Force $cacheDist }
             Copy-Item -Recurse -Force $dist $cacheDist
             Set-Content -Path $stampFile -Value $stamp -NoNewline
           }
           Get-ChildItem $dist | Format-Table Name, Length
-
-          $publishedFile = Join-Path $cacheRoot 'published.stamp'
-          $want = "$($env:GITHUB_REPOSITORY)|$tag|$stamp"
-          if ($hit -and (Test-Path $publishedFile) -and (((Get-Content $publishedFile -Raw).Trim()) -eq $want)) {
-            Write-Host "PUBLISHED: release $tag already matches cache for $stamp; skipping GitHub API"
-            exit 0
-          }
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
