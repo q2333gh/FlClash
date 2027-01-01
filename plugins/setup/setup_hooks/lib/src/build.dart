@@ -82,25 +82,20 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
     }
 
     final coreSha256 = target.hasHelper ? dist.manifest.core.sha256 : null;
-    final helperFuture = coreSha256 == null
-        ? null
-        : buildHelper(
-            rootDir: rootDir,
-            helperDir: config.helperDir,
-            target: target,
-            coreSha256: coreSha256,
-          );
-    final hostFuture = buildHost(rootDir: rootDir, target: target);
-    final cliFuture = buildCli(rootDir: rootDir, target: target);
-    final helper = await helperFuture;
-    if (helper != null) {
+    if (coreSha256 != null) {
+      final helper = await buildHelper(
+        rootDir: rootDir,
+        helperDir: config.helperDir,
+        target: target,
+        coreSha256: coreSha256,
+      );
       files['$helperName$ext'] = helper.path;
       reads(helper.inputs);
     }
-    final host = await hostFuture;
+    final host = await buildHost(rootDir: rootDir, target: target);
     files[target.os == OS.windows ? windowsHostName : hostName] = host.path;
     reads(host.inputs);
-    final cli = await cliFuture;
+    final cli = await buildCli(rootDir: rootDir, target: target);
     final isFlat = target.os == OS.macOS;
     files[isFlat ? cliName : '$cliDir/$cliName$ext'] = cli.path;
     reads(cli.inputs);

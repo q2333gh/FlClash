@@ -34,6 +34,7 @@ Future<Dist> runDist({
   required String rootDir,
   required BuildConfig config,
   required Target target,
+  bool fast = false,
 }) async {
   final out = distOut(rootDir, target);
   final macos = target.os == OS.macOS;
@@ -50,6 +51,7 @@ Future<Dist> runDist({
     environment: distEnvironment(
       config,
       sdkRoot: macos ? macosSdkRoot() : null,
+      fast: fast,
     ),
   );
   return Dist(out, DistManifest.read(p.join(out, 'dist.json')));
@@ -78,8 +80,13 @@ List<String> distArguments({
   if (infoPlist != null) ...['--macos-info-plist', infoPlist],
 ];
 
-Map<String, String> distEnvironment(BuildConfig config, {String? sdkRoot}) => {
+Map<String, String> distEnvironment(
+  BuildConfig config, {
+  String? sdkRoot,
+  bool fast = false,
+}) => {
   'CONCORD_PRODUCT_NAME': config.productName,
+  if (fast) 'CONCORD_DIST_FAST': '1',
   if (sdkRoot != null) ...{
     'SDKROOT': sdkRoot,
     'MACOSX_DEPLOYMENT_TARGET': macosDeploymentTarget,
