@@ -17,11 +17,6 @@ jobs:
   release:
     runs-on: [self-hosted, Windows, X64, flclash-local]
     env:
-      RUSTUP_TOOLCHAIN: stable
-      CARGO_INCREMENTAL: '1'
-      CARGO_PROFILE_RELEASE_LTO: thin
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
       LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
       INNO_SETUP_PATH: 'C:\Users\12531\AppData\Local\Programs\Antigravity IDE\resources\app\node_modules\innosetup\bin'
       HTTP_PROXY: 'http://127.0.0.1:7890'
@@ -35,7 +30,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $repo = 'Y:\actions-runner\_work\FlClash\FlClash'
+          $repo = 'X:\actions-runner\_work\FlClash\FlClash'
           $sha = $env:GITHUB_SHA
           git config --global --add safe.directory $repo | Out-Null
           $head = if (Test-Path "$repo\.git") { (git -C $repo rev-parse HEAD 2>$null) } else { '' }
@@ -58,7 +53,7 @@ jobs:
             'windows-amd64',
             'local-fast-v2'
           ) -join '|'
-          $cacheRoot = 'C:\ci-cache'
+          $cacheRoot = 'X:\ci-cache'
           $cacheDist = Join-Path $cacheRoot 'dist'
           $stampFile = Join-Path $cacheRoot 'dist.stamp'
           $dist = Join-Path $repo 'dist'
@@ -87,6 +82,8 @@ jobs:
             $env:Path = $extra + ';' + $env:Path
             Push-Location $repo
             try {
+              New-Item -ItemType Directory -Force -Path 'X:\temp\flutterbuild' | Out-Null
+              $env:TEMP = 'X:\temp\flutterbuild'; $env:TMP = 'X:\temp\flutterbuild'
               & flutter pub get
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
               & dart tool/package.dart windows --env stable --tag $tag
