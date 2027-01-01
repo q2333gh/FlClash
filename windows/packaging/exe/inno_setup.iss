@@ -11,6 +11,7 @@ DisableProgramGroupPage=yes
 OutputDir=.
 OutputBaseFilename={{OUTPUT_BASE_FILENAME}}
 Compression={{COMPRESSION}}
+{{COMPRESSION_THREADS}}
 SolidCompression=yes
 SetupIconFile={{SETUP_ICON_FILE}}
 WizardStyle=modern

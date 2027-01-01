@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:fl_clash/common/release_asset.dart';
@@ -73,7 +74,7 @@ Future<ManifestEntry> describeArtifact(
   }
   return ManifestEntry(
     name: artifact.name,
-    sha256: (await sha256.bind(file.openRead()).first).toString(),
+    sha256: await _fileSha256(file.path),
     size: file.lengthSync(),
     version: context.version,
     channel: context.channel,
@@ -83,6 +84,11 @@ Future<ManifestEntry> describeArtifact(
     commit: context.commit,
   );
 }
+
+Future<String> _fileSha256(String path) => Isolate.run(() async {
+  final digest = await sha256.bind(File(path).openRead()).first;
+  return digest.toString();
+});
 
 String checksumsText(List<ManifestEntry> entries) {
   return entries.map((entry) => '${entry.sha256}  ${entry.name}\n').join();

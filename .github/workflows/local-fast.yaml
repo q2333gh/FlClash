@@ -23,6 +23,7 @@ jobs:
       HTTPS_PROXY: 'http://127.0.0.1:7890'
       NO_PROXY: 'localhost,127.0.0.1'
       FLCLASH_WINDOWS_COMPRESSION: 'lzma2/fast'
+      FLCLASH_WINDOWS_COMPRESSION_THREADS: '16'
       CI: 'true'
     steps:
       - name: Fast release
@@ -46,14 +47,20 @@ jobs:
 
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.9.7' }
           $version = $tag.TrimStart('v')
-          $paths = 'lib','services','plugins','concord','pubspec.yaml','pubspec.lock','tool','build_config.yaml','.cargo','.gitmodules'
-          $trees = ($paths | ForEach-Object { git -C $repo rev-parse --verify "HEAD:$_" 2>$null }) -join '|'
-          $appPaths = 'lib','plugins','windows','assets','pubspec.yaml','pubspec.lock','build_config.yaml','.cargo','.gitmodules'
-          $appTrees = ($appPaths | ForEach-Object { git -C $repo rev-parse --verify "HEAD:$_" 2>$null }) -join '|'
+          $paths = 'HEAD:lib','HEAD:services','HEAD:plugins','HEAD:concord','HEAD:pubspec.yaml','HEAD:pubspec.lock','HEAD:tool','HEAD:build_config.yaml','HEAD:.cargo','HEAD:.gitmodules'
+          $trees = ((git -C $repo rev-parse @paths 2>$null) -join '|')
+          if (-not $trees) { $trees = ($paths | ForEach-Object { git -C $repo rev-parse --verify $_ 2>$null }) -join '|' }
+          $appPaths = 'HEAD:lib','HEAD:plugins/bridge','HEAD:plugins/code_forge','HEAD:plugins/dynamic_color','HEAD:plugins/system','HEAD:windows','HEAD:assets','HEAD:pubspec.yaml','HEAD:pubspec.lock','HEAD:build_config.yaml','HEAD:.cargo','HEAD:.gitmodules'
+          $appTrees = ((git -C $repo rev-parse @appPaths 2>$null) -join '|')
+          if (-not $appTrees) { $appTrees = ($appPaths | ForEach-Object { git -C $repo rev-parse --verify $_ 2>$null }) -join '|' }
+          $corePaths = 'HEAD:services','HEAD:concord','HEAD:.cargo','HEAD:plugins/setup'
+          $coreTrees = ((git -C $repo rev-parse @corePaths 2>$null) -join '|')
+          if (-not $coreTrees) { $coreTrees = ($corePaths | ForEach-Object { git -C $repo rev-parse --verify $_ 2>$null }) -join '|' }
           $prism = (git -C "$repo\plugins\prism_ui" rev-parse HEAD).Trim()
+          $concord = (git -C "$repo\concord" rev-parse HEAD).Trim()
           $stamp = @(
             $trees,
-            (git -C "$repo\concord" rev-parse HEAD).Trim(),
+            $concord,
             $prism,
             'windows-amd64',
             'local-fast-v3'
@@ -62,12 +69,18 @@ jobs:
             $appTrees,
             $prism,
             'windows-amd64',
-            'app-v1'
+            'app-v2'
+          ) -join '|'
+          $coreStamp = @(
+            $coreTrees,
+            'windows-amd64',
+            'core-v1'
           ) -join '|'
           $cacheRoot = 'X:\ci-cache'
           $cacheDist = Join-Path $cacheRoot 'dist'
           $stampFile = Join-Path $cacheRoot 'dist.stamp'
           $appStampFile = Join-Path $cacheRoot 'app.stamp'
+          $coreStampFile = Join-Path $cacheRoot 'core.stamp'
           $dist = Join-Path $repo 'dist'
           $setup = Join-Path $cacheDist "FlClash-$version-windows-amd64-setup.exe"
 
@@ -89,8 +102,16 @@ jobs:
                 (Test-Path "$repo\.dart_tool\package_config.json")) {
               $appHit = ((Get-Content $appStampFile -Raw).Trim() -eq $appStamp)
             }
+            $coreHit = $false
+            if ($appHit -and (Test-Path $coreStampFile)) {
+              $coreHit = ((Get-Content $coreStampFile -Raw).Trim() -eq $coreStamp)
+            }
             if ($appHit) {
-              Write-Host "CACHE MISS (fast app reuse): updating Core only"
+              if ($coreHit) {
+                Write-Host "CACHE MISS (fast package reuse): app and Core unchanged"
+              } else {
+                Write-Host "CACHE MISS (fast app reuse): updating Core only"
+              }
             } else {
               Write-Host "CACHE MISS: building $tag"
             }
@@ -113,8 +134,12 @@ jobs:
               New-Item -ItemType Directory -Force -Path 'X:\temp\flutterbuild' | Out-Null
               $env:TEMP = 'X:\temp\flutterbuild'; $env:TMP = 'X:\temp\flutterbuild'
               if ($appHit) {
-                & dart tool/fast_core.dart
-                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                if (-not $coreHit) {
+                  & dart tool/fast_core.dart
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
+                  Set-Content -Path $coreStampFile -Value $coreStamp -NoNewline
+                }
                 & dart tool/package.dart windows --env stable --tag $tag --reuse-build
               } else {
                 & flutter pub get
@@ -123,6 +148,7 @@ jobs:
                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                 New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
                 Set-Content -Path $appStampFile -Value $appStamp -NoNewline
+                Set-Content -Path $coreStampFile -Value $coreStamp -NoNewline
               }
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             } finally {

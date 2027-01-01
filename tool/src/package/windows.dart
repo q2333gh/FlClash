@@ -62,6 +62,7 @@ Map<String, String> innoVariables(
     'OUTPUT_BASE_FILENAME': outputBaseName,
     'COMPRESSION':
         Platform.environment['FLCLASH_WINDOWS_COMPRESSION'] ?? 'lzma',
+    'COMPRESSION_THREADS': _compressionThreadsDirective(),
     'SOURCE_DIR': sourceDir,
     'SETUP_ICON_FILE': context.path(config['setup_icon_file'] as String),
     'CHINESE_SIMPLIFIED_MESSAGES': p.join(
@@ -73,6 +74,13 @@ Map<String, String> innoVariables(
     ),
     'ARCH': context.arch == ReleaseArch.arm64 ? 'arm64' : 'x64',
   };
+}
+
+String _compressionThreadsDirective() {
+  final value = int.tryParse(
+    Platform.environment['FLCLASH_WINDOWS_COMPRESSION_THREADS'] ?? '',
+  );
+  return value != null && value > 0 ? 'LZMANumBlockThreads=$value' : '';
 }
 
 TargetPlan planExe(PackageContext context) {

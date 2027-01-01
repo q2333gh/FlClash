@@ -360,16 +360,27 @@ Future<int> _package(ArgResults results) async {
   for (final step in buildSteps) {
     await step.run();
   }
+  final entries = <ManifestEntry>[];
   if (os == ReleaseOs.windows && plans.length > 1) {
-    await Future.wait([for (final plan in plans) _runSteps(plan.steps)]);
+    final grouped = await Future.wait([
+      for (final plan in plans)
+        () async {
+          await _runSteps(plan.steps);
+          return [
+            for (final artifact in plan.artifacts)
+              await describeArtifact(context, artifact),
+          ];
+        }(),
+    ]);
+    entries.addAll(grouped.expand((group) => group));
   } else {
     for (final plan in plans) {
       await _runSteps(plan.steps);
     }
+    for (final artifact in artifacts) {
+      entries.add(await describeArtifact(context, artifact));
+    }
   }
-  final entries = [
-    for (final artifact in artifacts) await describeArtifact(context, artifact),
-  ];
   writeManifest(context.outputDirectory, entries);
   final staging = Directory(context.stagingPath(''));
   if (staging.existsSync()) staging.deleteSync(recursive: true);
